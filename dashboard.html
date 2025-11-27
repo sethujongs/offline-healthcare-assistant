@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Health Screening Dashboard</title>
+    <link rel="stylesheet" href="./styles.css">
+
+    <style>
+        .dashboard-header {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            padding: 2rem;
+            text-align: center;
+        }
+        .stats-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+            gap: 1.5rem;
+            padding: 2rem;
+        }
+        .stat-card {
+            background: white;
+            padding: 1.5rem;
+            border-radius: 10px;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+            text-align: center;
+            border-left: 4px solid #3498db;
+        }
+        .stat-number {
+            font-size: 2.5rem;
+            font-weight: bold;
+            margin: 0.5rem 0;
+        }
+        .history-list {
+            max-height: 400px;
+            overflow-y: auto;
+        }
+        .history-item {
+            background: white;
+            margin: 0.5rem 0;
+            padding: 1rem;
+            border-radius: 5px;
+            border-left: 4px solid #27ae60;
+        }
+    </style>
+</head>
+<body>
+    <div class="dashboard-header">
+        <h1>📊 Health Screening Dashboard</h1>
+        <p>Analytics & Reporting - Completely Offline</p>
+    </div>
+
+    <div class="stats-grid">
+        <div class="stat-card">
+            <h3>Total Screenings</h3>
+            <div class="stat-number" id="totalScreenings">0</div>
+            <p>All time screenings conducted</p>
+        </div>
+        <div class="stat-card">
+            <h3>Emergency Cases</h3>
+            <div class="stat-number" id="emergencyCases" style="color: #e74c3c;">0</div>
+            <p>High urgency referrals</p>
+        </div>
+        <div class="stat-card">
+            <h3>Today's Screenings</h3>
+            <div class="stat-number" id="todayScreenings">0</div>
+            <p>Screenings conducted today</p>
+        </div>
+        <div class="stat-card">
+            <h3>Most Common Symptom</h3>
+            <div class="stat-number" id="commonSymptom">-</div>
+            <p>Frequently reported symptom</p>
+        </div>
+    </div>
+
+    <div class="form-section">
+        <h2>Recent Screening History</h2>
+        <div id="recentHistory" class="history-list">
+            <!-- Dynamic content -->
+        </div>
+    </div>
+
+    <div class="action-section">
+        <button onclick="exportData()" class="btn-primary">Export All Data</button>
+        <button onclick="clearData()" class="btn-secondary">Clear History</button>
+        <button onclick="window.close()" class="btn-outline">Close Dashboard</button>
+    </div>
+
+    <script src="health-ai.js"></script>
+    <script>
+        let healthAI = new OfflineHealthAssistant();
+
+        async function loadDashboard() {
+            const history = await healthAI.storage_manager.getScreenings();
+            updateStats(history);
+            updateHistory(history);
+        }
+
+        function updateStats(history) {
+            document.getElementById('totalScreenings').textContent = history.length;
+            
+            const emergencyCount = history.filter(item => 
+                item.response.triage_assessment.urgency_level === 'EMERGENCY'
+            ).length;
+            document.getElementById('emergencyCases').textContent = emergencyCount;
+            
+            const today = new Date().toDateString();
+            const todayCount = history.filter(item => 
+                new Date(item.timestamp).toDateString() === today
+            ).length;
+            document.getElementById('todayScreenings').textContent = todayCount;
+            
+            // Simple symptom frequency analysis
+            const symptoms = {};
+            history.forEach(item => {
+                item.response.symptom_analysis.identified_symptoms.forEach(symptom => {
+                    symptoms[symptom] = (symptoms[symptom] || 0) + 1;
+                });
+            });
+            
+            const commonSymptom = Object.keys(symptoms).reduce((a, b) => 
+                symptoms[a] > symptoms[b] ? a : b, 'None'
+            );
+            document.getElementById('commonSymptom').textContent = 
+                commonSymptom !== 'None' ? commonSymptom.replace(/_/g, ' ') : '-';
+        }
+
+        function updateHistory(history) {
+            const container = document.getElementById('recentHistory');
+            const recent = history.slice(-10).reverse();
+            
+            if (recent.length === 0) {
+                container.innerHTML = '<p>No screening history available.</p>';
+                return;
+            }
+            
+            container.innerHTML = recent.map(item => `
+                <div class="history-item">
+                    <strong>${new Date(item.timestamp).toLocaleString()}</strong>
+                    <br>Symptoms: ${item.form_data.symptoms.substring(0, 100)}...
+                    <br>Result: <span style="color: ${item.response.triage_assessment.color}">
+                        ${item.response.triage_assessment.urgency_level}
+                    </span>
+                </div>
+            `).join('');
+        }
+
+        function exportData() {
+            healthAI.storage_manager.getScreenings().then(history => {
+                const dataStr = JSON.stringify(history, null, 2);
+                const dataBlob = new Blob([dataStr], {type: 'application/json'});
+                const url = URL.createObjectURL(dataBlob);
+                const link = document.createElement('a');
+                link.href = url;
+                link.download = `health-screening-data-${new Date().toISOString().split('T')[0]}.json`;
+                link.click();
+                URL.revokeObjectURL(url);
+            });
+        }
+
+        function clearData() {
+            if (confirm('Are you sure you want to clear all screening history? This cannot be undone.')) {
+                localStorage.removeItem('screeningHistory');
+                if (window.indexedDB) {
+                    indexedDB.deleteDatabase('HealthScreeningDB');
+                }
+                alert('All data cleared successfully.');
+                loadDashboard();
+            }
+        }
+
+        // Load dashboard when page loads
+        document.addEventListener('DOMContentLoaded', loadDashboard);
+    </script>
+</body>
+</html>
